@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>中国国家-省-市-区县地图</title>
+
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <script src="./vendor/leaflet/leaflet.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f5f7fb;
+      color: #1f2937;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 1fr 390px;
+      height: 100vh;
+    }
+
+    .map-wrap {
+      position: relative;
+      border-right: 1px solid #e5e7eb;
+      background: #eef4ff;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .panel {
+      padding: 20px 18px;
+      background: #ffffff;
+      overflow: auto;
+    }
+
+    .panel h1 {
+      margin: 0 0 10px;
+      font-size: 22px;
+    }
+
+    .desc {
+      margin: 0 0 18px;
+      color: #5b6573;
+      line-height: 1.6;
+      font-size: 14px;
+    }
+
+    .card {
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+      background: #fafcff;
+    }
+
+    .label {
+      color: #6b7280;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .value {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .small {
+      color: #4b5563;
+      line-height: 1.6;
+      font-size: 14px;
+      word-break: break-word;
+    }
+
+    .path {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 13px;
+      color: #4b5563;
+    }
+
+    .crumb {
+      padding: 4px 8px;
+      background: #eef4ff;
+      border-radius: 999px;
+      border: 1px solid #dbe7ff;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    button {
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: #1f2937;
+      border-radius: 10px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: #f8fafc;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .leaflet-container {
+      background: #eef4ff;
+    }
+
+    .region-label {
+      background: rgba(255,255,255,0.84);
+      border: none;
+      box-shadow: none;
+      color: #1f2937;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 4px;
+      border-radius: 4px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .region-label::before {
+      display: none;
+    }
+
+    .gallery {
+      display: grid;
+      gap: 10px;
+    }
+
+    .gallery img {
+      width: 100%;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid #e5e7eb;
+      background: #fff;
+    }
+
+    .hint {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #6b7280;
+      line-height: 1.6;
+    }
+
+    code {
+      background: #f3f4f6;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    @media (max-width: 1000px) {
+      .app {
+        grid-template-columns: 1fr;
+        grid-template-rows: 64vh auto;
+      }
+
+      .map-wrap {
+        border-right: none;
+        border-bottom: 1px solid #e5e7eb;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="map-wrap">
+      <div id="map"></div>
+    </div>
+
+    <aside class="panel">
+      <h1>中国国家-省-市-区县地图</h1>
+      <p class="desc">
+        当前版本支持四级切换：国家 → 省 → 市 → 区县。文件按目录逐级加载，父子关系从
+        <code>data/info.json</code> 中读取。
+      </p>
+
+      <div class="card">
+        <div class="label">当前层级</div>
+        <div id="current-level" class="value">国家级</div>
+        <div id="path" class="path"></div>
+        <div class="actions">
+          <button id="btn-root">返回国家</button>
+          <button id="btn-back">返回上一级</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">当前选中</div>
+        <div id="selected-name" class="value">中华人民共和国</div>
+        <div id="selected-desc" class="small">
+          先点击国家，再进入省级；点击省进入市级；点击市进入区县。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">区域图片</div>
+        <div id="image-gallery" class="gallery">
+          <div class="small">进入区县后会在这里显示图片。</div>
+        </div>
+        <div class="hint">
+          默认图片目录：<code>./images/省名_市名_区县名/1.jpg</code>、<code>2.jpg</code>...
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">目录约定</div>
+        <div class="small">
+          <code>./data/info.json</code><br />
+          <code>./data/nation/100000.json</code><br />
+          <code>./data/province/110000.json</code><br />
+          <code>./data/citys/130100.json</code><br />
+          <code>./data/county/130102.json</code>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const selectedNameEl = document.getElementById("selected-name");
+    const selectedDescEl = document.getElementById("selected-desc");
+    const currentLevelEl = document.getElementById("current-level");
+    const pathEl = document.getElementById("path");
+    const btnRoot = document.getElementById("btn-root");
+    const btnBack = document.getElementById("btn-back");
+    const galleryEl = document.getElementById("image-gallery");
+
+    const LEVEL_LABELS = {
+      country: "国家级",
+      province: "省级",
+      city: "市级",
+      district: "区县级"
+    };
+
+    const palette = [
+      "#8ecae6", "#bde0fe", "#caffbf", "#ffd6a5", "#ffcad4",
+      "#e9d5ff", "#f1f5b8", "#b8f2e6", "#d0f4de", "#fbc4ab"
+    ];
+
+    const map = L.map("map", {
+      zoomControl: true,
+      minZoom: 4,
+      maxZoom: 13,
+      attributionControl: false
+    }).setView([35.8, 104.2], 4);
+
+    let geojsonLayer = null;
+    let activeLayer = null;
+
+    let manifest = {
+      provinces: [],
+      cities: [],
+      counties: []
+    };
+
+    let state = {
+      level: "country",
+      countryName: "中华人民共和国",
+      countryCode: "100000",
+      provinceName: null,
+      provinceCode: null,
+      cityName: null,
+      cityCode: null,
+      districtName: null
+    };
+
+    function safeStr(v) {
+      return v == null ? "" : String(v).trim();
+    }
+
+    function digitsOnly(v) {
+      return safeStr(v).replace(/\D/g, "");
+    }
+
+    function getProps(feature) {
+      return feature?.properties || {};
+    }
+
+    function normalizeToFeatureCollection(data) {
+      if (data && data.type === "FeatureCollection" && Array.isArray(data.features)) {
+        return data;
+      }
+      if (Array.isArray(data)) {
+        return { type: "FeatureCollection", features: data };
+      }
+      if (data?.features && Array.isArray(data.features)) {
+        return { type: "FeatureCollection", features: data.features };
+      }
+      return { type: "FeatureCollection", features: [] };
+    }
+
+    function getFeatureName(feature, level) {
+      const p = getProps(feature);
+
+      if (level === "country") {
+        return safeStr(p.fullname || p.name || "中华人民共和国");
+      }
+      if (level === "province") {
+        return safeStr(p.fullname || p.name || p.NAME || p.QH_NAME || "未知区域");
+      }
+      if (level === "city") {
+        return safeStr(p.fullname || p.name || p.NAME || p.QH_NAME || "未知区域");
+      }
+      return safeStr(p.name || p.fullname || p.NAME || p.QH_NAME || "未知区域");
+    }
+
+    function getRawCode(feature) {
+      const p = getProps(feature);
+      return digitsOnly(p.code || p.adcode || p.adCode || p.id || p.CODE || p.filename || "");
+    }
+
+    function hashString(str) {
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+      }
+      return Math.abs(hash);
+    }
+
+    function getRegionColor(feature, level) {
+      const idx = hashString(getFeatureName(feature, level)) % palette.length;
+      return palette[idx];
+    }
+
+    function getStyle(feature, level) {
+      return {
+        color: "#5b6b80",
+        weight: 0.8,
+        fillColor: getRegionColor(feature, level),
+        fillOpacity: 0.82
+      };
+    }
+
+    function getHoverStyle(feature, level) {
+      return {
+        color: "#1f2937",
+        weight: 1.6,
+        fillColor: getRegionColor(feature, level),
+        fillOpacity: 0.96
+      };
+    }
+
+    function getActiveStyle(feature, level) {
+      return {
+        color: "#0f172a",
+        weight: 2.2,
+        fillColor: getRegionColor(feature, level),
+        fillOpacity: 1
+      };
+    }
+
+    function clearLayer() {
+      if (geojsonLayer) {
+        map.removeLayer(geojsonLayer);
+        geojsonLayer = null;
+      }
+      activeLayer = null;
+    }
+
+    function updatePanel() {
+      currentLevelEl.textContent = LEVEL_LABELS[state.level] || state.level;
+      btnBack.disabled = state.level === "country";
+
+      pathEl.innerHTML = "";
+
+      const items = [];
+      if (state.countryName) items.push(state.countryName);
+      if (state.provinceName) items.push(state.provinceName);
+      if (state.cityName) items.push(state.cityName);
+      if (state.districtName) items.push(state.districtName);
+
+      items.forEach(text => {
+        const span = document.createElement("span");
+        span.className = "crumb";
+        span.textContent = text;
+        pathEl.appendChild(span);
+      });
+    }
+
+    function getLabelThreshold(level) {
+      console.log("level =", level);
+      if (level === "country") return 4;
+      if (level === "province") return 4;
+      if (level === "city") return 5;
+      return 6;
+      
+    }
+
+    function shouldShowLabel(level) {
+      return map.getZoom() >= getLabelThreshold(level);
+    }
+
+    // function bindLabel(feature, layer, level) {
+    //   const name = getFeatureName(feature, level);
+    //   layer.bindTooltip(name, {
+    //     permanent: true,
+    //     direction: "center",
+    //     className: "region-label"
+    //   });
+
+    //   layer.on("add", function () {
+    //     const tooltip = layer.getTooltip();
+    //     if (!tooltip) return;
+    //     tooltip.setLatLng(layer.getBounds().getCenter());
+    //     if (!shouldShowLabel(level)) {
+    //       map.removeLayer(tooltip);
+    //     }
+    //   });
+    // }
+    let infoIndex = {};
+
+    async function loadInfoManifest() {
+      const info = await fetchJson("./data/info.json");
+
+      const provinces = [];
+      const cities = [];
+      const counties = [];
+      infoIndex = {};
+
+      for (const [parentCode, node] of Object.entries(info)) {
+        if (node && node.adcode) {
+          infoIndex[String(node.adcode)] = node;
+        }
+
+        const children = Array.isArray(node?.children) ? node.children : [];
+
+        children.forEach(child => {
+          const code = String(child.adcode || "");
+          if (code) {
+            infoIndex[code] = child;
+          }
+
+          const item = {
+            name: String(child.name || ""),
+            code: code,
+            parentCode: String(child.parent?.adcode || parentCode || ""),
+            level: child.level
+          };
+
+          if (child.level === "province") {
+            provinces.push(item);
+          } else if (child.level === "city") {
+            cities.push(item);
+          } else if (child.level === "district") {
+            counties.push(item);
+          }
+        });
+      }
+
+      manifest = { provinces, cities, counties };
+      console.log("manifest =", manifest);
+      console.log("infoIndex =", infoIndex);
+    }
+    
+    function getLabelLatLng(feature, layer) {
+      const props = getProps(feature);
+      const code = String(
+        props.code || props.adcode || props.adCode || props.id || ""
+      );
+
+      const meta = infoIndex[code];
+
+      if (meta?.centroid && meta.centroid.length === 2) {
+        return [meta.centroid[1], meta.centroid[0]];
+      }
+
+      if (meta?.center && meta.center.length === 2) {
+        return [meta.center[1], meta.center[0]];
+      }
+
+      return layer.getBounds().getCenter();
+    }
+    
+    function bindLabel(feature, layer, level) {
+      const name = getFeatureName(feature, level);
+
+      layer.bindTooltip(name, {
+        permanent: true,
+        direction: "center",
+        className: "region-label"
+      });
+
+      layer.on("add", function () {
+        const tooltip = layer.getTooltip();
+        if (!tooltip) return;
+
+        tooltip.setLatLng(getLabelLatLng(feature, layer));
+
+        if (!shouldShowLabel(level)) {
+          map.removeLayer(tooltip);
+        }
+      });
+    }
+
+    function refreshLabels(level) {
+      if (!geojsonLayer) return;
+
+      geojsonLayer.eachLayer(layer => {
+        const tooltip = layer.getTooltip();
+        if (!tooltip) return;
+
+        if (shouldShowLabel(level)) {
+          if (!map.hasLayer(tooltip)) tooltip.addTo(map);
+        } else {
+          map.removeLayer(tooltip);
+        }
+      });
+    }
+
+    function renderDistrictImages(provinceName, cityName, districtName) {
+      galleryEl.innerHTML = "";
+
+      if (!provinceName || !cityName || !districtName) {
+        galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+        return;
+      }
+
+      const folder = `./images/${provinceName}_${cityName}_${districtName}`;
+      const candidates = [
+        `${folder}/1.jpg`, `${folder}/2.jpg`, `${folder}/3.jpg`,
+        `${folder}/1.jpeg`, `${folder}/2.jpeg`, `${folder}/3.jpeg`,
+        `${folder}/1.png`, `${folder}/2.png`, `${folder}/3.png`,
+        `${folder}/1.webp`, `${folder}/2.webp`, `${folder}/3.webp`
+      ];
+
+      let loaded = 0;
+      let checked = 0;
+
+      candidates.forEach(src => {
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = districtName;
+        img.style.display = "none";
+
+        img.onload = () => {
+          img.style.display = "block";
+          loaded += 1;
+        };
+
+        img.onerror = () => {
+          img.remove();
+        };
+
+        img.addEventListener("load", () => {
+          checked += 1;
+          if (!galleryEl.contains(img)) {
+            galleryEl.appendChild(img);
+          }
+        });
+
+        img.addEventListener("error", () => {
+          checked += 1;
+          if (checked === candidates.length && loaded === 0) {
+            galleryEl.innerHTML = '<div class="small">该区县暂无图片，或图片路径不正确。</div>';
+          }
+        });
+
+        galleryEl.appendChild(img);
+      });
+
+      setTimeout(() => {
+        if (loaded === 0) {
+          galleryEl.innerHTML = '<div class="small">该区县暂无图片，或图片路径不正确。</div>';
+        }
+      }, 1500);
+    }
+
+    async function fetchJson(path) {
+      const res = await fetch(path);
+      if (!res.ok) {
+        throw new Error(`读取失败：${path}（${res.status}）`);
+      }
+      return await res.json();
+    }
+
+    async function loadInfoManifest() {
+      const info = await fetchJson("./data/info.json");
+
+      const provinces = [];
+      const cities = [];
+      const counties = [];
+
+      for (const [parentCode, node] of Object.entries(info)) {
+        const children = Array.isArray(node?.children) ? node.children : [];
+
+        children.forEach(child => {
+          const level = child.level;
+          const adcode = String(child.adcode || "");
+          const parentAdcode = String(child.parent?.adcode || parentCode || "");
+
+          const item = {
+            name: String(child.name || ""),
+            code: adcode,
+            parentCode: parentAdcode,
+            level: level
+          };
+
+          if (level === "province") {
+            provinces.push(item);
+          } else if (level === "city") {
+            cities.push(item);
+          } else if (level === "district") {
+            counties.push(item);
+          }
+        });
+      }
+
+      manifest = { provinces, cities, counties };
+      console.log("manifest =", manifest);
+    }
+
+    async function loadCountryGeoJSON() {
+      const data = await fetchJson("./data/nation/100000.json");
+      const fc = normalizeToFeatureCollection(data);
+
+      return {
+        type: "FeatureCollection",
+        features: (fc.features || []).filter(f => {
+          const props = getProps(f);
+          const code = digitsOnly(props.code || props.adcode || props.adCode || props.id || "");
+          const level = safeStr(props.level || "");
+          return code === "100000" || level === "country" ;
+        })
+      };
+    }
+  
+    async function loadCountryGeoJSON_Detail() {
+      const data = await fetchJson("./data/nation/100000.json");
+      const fc = normalizeToFeatureCollection(data);
+
+      return {
+        type: "FeatureCollection",
+        features: (fc.features || []).filter(f => {
+          const props = getProps(f);
+          const code = digitsOnly(props.code || props.adcode || props.adCode || props.id || "");
+          const level = safeStr(props.level || "");
+          return level === "1";
+        })
+      };
+    }
+    
+
+    async function loadProvinceGeoJSON(countryCode = "100000") {
+  
+
+      // 只保留这个国家下面的省
+      const provinces = manifest.provinces.filter(
+        p => p.parentCode === countryCode
+      );
+
+      console.log("加载省量:", provinces.length);
+
+      const collections = await Promise.all(
+        provinces.map(p =>
+          fetchJson(`./data/province/${p.code}.json`)
+        )
+      );
+
+      const features = collections.flatMap(c =>
+        normalizeToFeatureCollection(c).features || []
+      );
+
+      return {
+        type: "FeatureCollection",
+        features
+      };
+    }
+
+    function cityFilesByProvinceCode(provinceCode) {
+      return manifest.provinces
+        .filter(item => item.code === provinceCode)
+        .map(item => ({
+          ...item,
+          path: `./data/province/${item.code}.json`
+        }));
+    }
+
+    function countyFilesByCityCode(cityCode) {
+      return manifest.counties
+        .filter(item => item.parentCode === cityCode)
+        .map(item => ({
+          ...item,
+          path: `./data/county/${item.code}.json`
+        }));
+    }
+
+    async function mergeGeoJsonFiles(items) {
+      const collections = await Promise.all(items.map(item => fetchJson(item.path)));
+      const features = collections.flatMap(data => normalizeToFeatureCollection(data).features || []);
+      return { type: "FeatureCollection", features };
+    }
+
+    async function loadCityGeoJSONByProvinceCode(provinceCode) {
+      const files = cityFilesByProvinceCode(provinceCode);
+      if (!files.length) {
+        return { type: "FeatureCollection", features: [] };
+      }
+      return await mergeGeoJsonFiles(files);
+    }
+
+    async function loadCountyGeoJSONByCityCode(cityCode) {
+      const files = countyFilesByCityCode(cityCode);
+      if (!files.length) {
+        return { type: "FeatureCollection", features: [] };
+      }
+      return await mergeGeoJsonFiles(files);
+    }
+
+    async function renderGeoJSON(data, level) {
+      clearLayer();
+
+      geojsonLayer = L.geoJSON(data, {
+        style: (feature) => getStyle(feature, level),
+        onEachFeature: (feature, layer) => {
+          const name = getFeatureName(feature, level);
+          const rawCode = getRawCode(feature);
+
+          bindLabel(feature, layer, level);
+
+          layer.on("mouseover", () => {
+            if (layer !== activeLayer) {
+              layer.setStyle(getHoverStyle(feature, level));
+            }
+          });
+
+          layer.on("mouseout", () => {
+            if (geojsonLayer && layer !== activeLayer) {
+              geojsonLayer.resetStyle(layer);
+            }
+          });
+
+          layer.on("click", async () => {
+            if (activeLayer && geojsonLayer && activeLayer !== layer) {
+              geojsonLayer.resetStyle(activeLayer);
+            }
+            activeLayer = layer;
+            layer.setStyle(getActiveStyle(feature, level));
+            
+            if (level === "country") {
+              state.level = "province";
+              state.countryName = "中华人民共和国";
+              state.countryCode = "100000";
+              state.provinceName = null;
+              state.provinceCode = null;
+              state.cityName = null;
+              state.cityCode = null;
+              state.districtName = null;
+
+              selectedNameEl.textContent = "中华人民共和国";
+              selectedDescEl.textContent = "你点击了国家，正在进入省级。";
+              galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+              updatePanel();
+              const provinceData = await loadCountryGeoJSON_Detail();
+              await renderGeoJSON(provinceData, "province");
+              return;
+            }
+
+            // if (level === "country_detail") {
+            //   state.level = "province";
+            //   state.countryName = "中华人民共和国";
+            //   state.countryCode = "100000";
+            //   state.provinceName = null;
+            //   state.provinceCode = null;
+            //   state.cityName = null;
+            //   state.cityCode = null;
+            //   state.districtName = null;
+
+            //   selectedNameEl.textContent = "中华人民共和国";
+            //   selectedDescEl.textContent = "你点击了省级，正在进入区级。";
+            //   galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+            //   updatePanel();
+            //   const provinceData = await loadProvinceGeoJSON();
+            //   await renderGeoJSON(provinceData, "province");
+            //   return;
+            // }
+
+            if (level === "province") {
+              state.level = "city";
+              state.provinceName = name;
+              state.provinceCode = rawCode;
+              state.cityName = null;
+              state.cityCode = null;
+              state.districtName = null;
+
+              selectedNameEl.textContent = name;
+              selectedDescEl.textContent = `你点击了「${name}」，正在加载该省下的城市 GeoJSON。`;
+              galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+              updatePanel();
+              console.log("省点击:", name, "provinceCode=", rawCode);
+
+              const cityData = await loadCityGeoJSONByProvinceCode(rawCode);
+              if (!cityData.features.length) {
+                selectedDescEl.textContent = `未在 citys/ 中找到属于「${name}」的城市 GeoJSON。请检查文件名是否为 adcode。`;
+              }
+              await renderGeoJSON(cityData, "city");
+              return;
+            }
+
+            if (level === "city") {
+              state.level = "district";
+              state.cityName = name;
+              state.cityCode = rawCode;
+              state.districtName = null;
+
+              selectedNameEl.textContent = name;
+              selectedDescEl.textContent = `你点击了「${name}」，正在加载该市下的区县 GeoJSON。`;
+              galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+              updatePanel();
+              console.log("市点击:", name, "cityCode=", rawCode);
+
+              const countyData = await loadCountyGeoJSONByCityCode(rawCode);
+              if (!countyData.features.length) {
+                selectedDescEl.textContent = `未在 county/ 中找到属于「${name}」的区县 GeoJSON。请检查文件名是否为 adcode。`;
+              }
+              await renderGeoJSON(countyData, "district");
+              return;
+            }
+
+            if (level === "district") {
+              state.districtName = name;
+              selectedNameEl.textContent = name;
+              selectedDescEl.textContent = `当前选中区县：${name}。你现在可以为它挂图片和详情。`;
+
+              updatePanel();
+              renderDistrictImages(state.provinceName, state.cityName, state.districtName);
+
+              layer.bindPopup(`<strong>${name}</strong><br>当前已到区县级。`).openPopup();
+            }
+          });
+        }
+      }).addTo(map);
+
+      if (data.features && data.features.length > 0) {
+        map.fitBounds(geojsonLayer.getBounds(), {
+          padding: [5, 5],
+          maxZoom: level === "district" ? 13 : 10
+        });
+      } else {
+        selectedDescEl.textContent = `当前${LEVEL_LABELS[level]}没有匹配到 GeoJSON。`;
+      }
+
+      refreshLabels(level);
+    }
+
+    async function goRoot() {
+      state = {
+        level: "country",
+        countryName: "中华人民共和国",
+        countryCode: "100000",
+        provinceName: null,
+        provinceCode: null,
+        cityName: null,
+        cityCode: null,
+        districtName: null
+      };
+
+      updatePanel();
+      selectedNameEl.textContent = "中华人民共和国";
+      selectedDescEl.textContent = "请先点击国家，进入省级。";
+      galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+      const countryData = await loadCountryGeoJSON();
+      await renderGeoJSON(countryData, "country");
+    }
+
+    async function goBack() {
+      if (state.level === "country") return;
+
+      if (state.level === "district") {
+        state.level = "city";
+        state.districtName = null;
+
+        updatePanel();
+        selectedNameEl.textContent = state.cityName || "未选择";
+        selectedDescEl.textContent = "已返回市级。";
+        galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+        const cityData = await loadCityGeoJSONByProvinceCode(state.provinceCode);
+        await renderGeoJSON(cityData, "city");
+        return;
+      }
+
+      if (state.level === "city") {
+        state.level = "province";
+        state.cityName = null;
+        state.cityCode = null;
+        state.districtName = null;
+
+        updatePanel();
+        selectedNameEl.textContent = state.provinceName || "未选择";
+        selectedDescEl.textContent = "已返回省级。";
+        galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+
+        const provinceData = await loadCountryGeoJSON_Detail(state.countryCode);
+        await renderGeoJSON(provinceData, "province");
+        return;
+      }
+
+      if (state.level === "province") {
+        await goRoot();
+      }
+    }
+
+    btnRoot.addEventListener("click", () => {
+      goRoot().catch(handleFatalError);
+    });
+
+    btnBack.addEventListener("click", () => {
+      goBack().catch(handleFatalError);
+    });
+
+    map.on("zoomend", () => {
+      refreshLabels(state.level);
+    });
+
+    function handleFatalError(error) {
+      console.error(error);
+      selectedNameEl.textContent = "加载失败";
+      selectedDescEl.textContent = error?.message || "发生未知错误，请检查目录结构、文件名和 info.json。";
+    }
+
+    async function init() {
+      try {
+        await loadInfoManifest();
+        updatePanel();
+        galleryEl.innerHTML = '<div class="small">进入区县后会在这里显示图片。</div>';
+        await goRoot();
+      } catch (error) {
+        handleFatalError(error);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
